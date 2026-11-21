@@ -78,3 +78,7 @@ uploads/*
 Thumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# Dependencies
+node_modules/
+**/node_modules/
