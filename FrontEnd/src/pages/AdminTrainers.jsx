@@ -6,6 +6,7 @@ import Swal from "sweetalert2";
 
 import AdminLayout from "../components/layout/AdminLayout";
 import Button from "../components/ui/Button";
+import Field from "../components/ui/Field";
 import EmptyState from "../components/ui/EmptyState";
 import PlantTag from "../components/ui/PlantTag";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -13,6 +14,7 @@ import {
   getTrainers,
   searchEmployeesForTrainer,
   addTrainer,
+  addExternalTrainer,
   removeTrainer,
   importTrainers,
 } from "../services/trainerApi";
@@ -20,8 +22,12 @@ import { initials, plantLabel, PLANTS } from "../utils/format";
 
 const errorText = (err, fallback) => err.response?.data?.message || fallback;
 
-function PlantChips({ value, onChange }) {
-  const items = [{ key: "", label: "All plants" }, ...PLANTS.map((p) => ({ key: p, label: plantLabel(p) }))];
+function PlantChips({ value, onChange, withExternal = false }) {
+  const items = [
+    { key: "", label: "All" },
+    ...PLANTS.map((p) => ({ key: p, label: plantLabel(p) })),
+    ...(withExternal ? [{ key: "EXTERNAL", label: "External" }] : []),
+  ];
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((i) => (
@@ -85,6 +91,12 @@ function AdminTrainers() {
   const [searching, setSearching] = useState(true);
   const [adding, setAdding] = useState(null);
 
+  // ---- add external trainer ----
+  const [addMode, setAddMode] = useState("employee"); // "employee" | "external"
+  const [extName, setExtName] = useState("");
+  const [extCompany, setExtCompany] = useState("");
+  const [addingExternal, setAddingExternal] = useState(false);
+
   const loadTrainers = useCallback(() => {
     return getTrainers()
       .then((res) => setTrainers(res.data))
@@ -111,13 +123,18 @@ function AdminTrainers() {
   const shownTrainers = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
     return trainers
-      .filter((t) => (listPlant ? t.plantCode === listPlant : true))
+      .filter((t) => {
+        if (!listPlant) return true;
+        if (listPlant === "EXTERNAL") return t.trainerType === "EXTERNAL";
+        return t.plantCode === listPlant;
+      })
       .filter(
         (t) =>
           !q ||
           String(t.fullName || "").toLowerCase().includes(q) ||
           String(t.employeeNo).toLowerCase().includes(q) ||
-          String(t.department || "").toLowerCase().includes(q)
+          String(t.department || "").toLowerCase().includes(q) ||
+          String(t.company || "").toLowerCase().includes(q)
       )
       .sort((a, b) => String(a.fullName || a.employeeNo).localeCompare(String(b.fullName || b.employeeNo)));
   }, [trainers, listQuery, listPlant]);
@@ -136,6 +153,27 @@ function AdminTrainers() {
       toast.error(errorText(err, "Could not add trainer."));
     } finally {
       setAdding(null);
+    }
+  };
+
+  const handleAddExternal = async (e) => {
+    e.preventDefault();
+    const name = extName.trim();
+    if (name.length < 2) {
+      toast.error("Enter the trainer's name.");
+      return;
+    }
+    try {
+      setAddingExternal(true);
+      await addExternalTrainer({ name, company: extCompany.trim() });
+      await loadTrainers();
+      setExtName("");
+      setExtCompany("");
+      toast.success(`${name} added as an external trainer.`);
+    } catch (err) {
+      toast.error(errorText(err, "Could not add trainer."));
+    } finally {
+      setAddingExternal(false);
     }
   };
 
@@ -217,7 +255,7 @@ function AdminTrainers() {
               </span>
             </div>
             <SearchBox value={listQuery} onChange={setListQuery} placeholder="Search trainers" />
-            <PlantChips value={listPlant} onChange={setListPlant} />
+            <PlantChips value={listPlant} onChange={setListPlant} withExternal />
           </div>
 
           <div className="border-t border-slate-100">
@@ -251,15 +289,27 @@ function AdminTrainers() {
               <ul className="max-h-[34rem] divide-y divide-slate-100 overflow-y-auto">
                 {shownTrainers.map((t) => (
                   <li key={t.employeeNo} className="flex items-center gap-3.5 px-5 py-3 sm:px-6">
-                    <Avatar name={t.fullName || t.employeeNo} />
+                    <Avatar name={t.fullName || t.employeeNo} tone={t.trainerType === "EXTERNAL" ? "slate" : "brand"} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">{t.fullName || t.employeeNo}</p>
                       <p className="truncate text-xs text-slate-500">
-                        {t.employeeNo}
-                        {t.department && ` · ${t.department}`}
+                        {t.trainerType === "EXTERNAL" ? (
+                          t.company || "Outside trainer"
+                        ) : (
+                          <>
+                            {t.employeeNo}
+                            {t.department && ` · ${t.department}`}
+                          </>
+                        )}
                       </p>
                     </div>
-                    <PlantTag code={t.plantCode} />
+                    {t.trainerType === "EXTERNAL" ? (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">
+                        External
+                      </span>
+                    ) : (
+                      <PlantTag code={t.plantCode} />
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -283,13 +333,62 @@ function AdminTrainers() {
           <div className="space-y-3 p-5 pb-4 sm:p-6 sm:pb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Add a trainer</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Employees of every plant are listed here.</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {addMode === "employee" ? "Employees of every plant are listed here." : "For trainers from outside the company."}
+              </p>
             </div>
-            <SearchBox value={query} onChange={setQuery} placeholder="Search by name, number or department" />
-            <PlantChips value={plant} onChange={setPlant} />
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              {[
+                { key: "employee", label: "Employee" },
+                { key: "external", label: "External trainer" },
+              ].map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setAddMode(m.key)}
+                  className={`h-9 rounded-lg px-4 text-sm font-medium transition ${
+                    addMode === m.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {addMode === "employee" && (
+              <>
+                <SearchBox value={query} onChange={setQuery} placeholder="Search by name, number or department" />
+                <PlantChips value={plant} onChange={setPlant} />
+              </>
+            )}
           </div>
 
-          <div className="border-t border-slate-100">
+          {addMode === "external" && (
+            <form onSubmit={handleAddExternal} className="space-y-4 border-t border-slate-100 p-5 sm:p-6">
+              <Field
+                label="Trainer name"
+                name="extName"
+                value={extName}
+                onChange={(e) => setExtName(e.target.value)}
+                placeholder="e.g. Suriya"
+                maxLength={60}
+                autoComplete="off"
+              />
+              <Field
+                label="Company name (optional)"
+                name="extCompany"
+                value={extCompany}
+                onChange={(e) => setExtCompany(e.target.value)}
+                placeholder="e.g. ABC Company"
+                maxLength={80}
+                autoComplete="off"
+              />
+              <Button type="submit" icon={UserPlus} loading={addingExternal} className="w-full sm:w-auto">
+                Add external trainer
+              </Button>
+            </form>
+          )}
+
+          <div className={`border-t border-slate-100 ${addMode === "external" ? "hidden" : ""}`}>
             {searching && results.data.length === 0 ? (
               <div className="space-y-3 p-5">
                 {[0, 1, 2, 3].map((i) => (

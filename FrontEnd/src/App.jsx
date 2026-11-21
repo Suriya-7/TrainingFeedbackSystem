@@ -9,10 +9,13 @@ import AdminDashboard from "./pages/AdminDashboard";
 import AdminCreateTraining from "./pages/AdminCreateTraining";
 import AdminTrainingDetail from "./pages/AdminTrainingDetail";
 import AdminTrainers from "./pages/AdminTrainers";
+import ConsoleTrainings from "./pages/ConsoleTrainings";
+import ConsoleActivity from "./pages/ConsoleActivity";
 
 import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/ProtectedRoute";
-
+import SystemRoute from "./components/SystemRoute";
+import EmployeePreview from './pages/EmployeePreview';
 function App() {
   return (
     <BrowserRouter>
@@ -71,6 +74,23 @@ function App() {
           }
         />
 
+        <Route
+          path="/admin/console"
+          element={
+            <SystemRoute>
+              <ConsoleTrainings />
+            </SystemRoute>
+          }
+        />
+        <Route
+          path="/admin/console/activity"
+          element={
+            <SystemRoute>
+              <ConsoleActivity />
+            </SystemRoute>
+          }
+        />
+       <Route path="/employees-preview" element={<EmployeePreview />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>

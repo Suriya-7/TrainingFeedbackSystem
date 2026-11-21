@@ -71,7 +71,8 @@ function AdminDashboard() {
       return (
         String(r.TRAINING_NAME).toLowerCase().includes(q) ||
         String(r.TRAINER_NAME || "").toLowerCase().includes(q) ||
-        String(r.TRAINER_EMPLOYEE_NO).toLowerCase().includes(q)
+        String(r.TRAINER_EMPLOYEE_NO).toLowerCase().includes(q) ||
+        String(r.TRAINER_COMPANY || "").toLowerCase().includes(q)
       );
     });
   }, [rows, query, filter]);
@@ -163,7 +164,9 @@ function AdminDashboard() {
                     <UserRound size={14} className="shrink-0" />
                     <span className="truncate">
                       {t.TRAINER_NAME || t.TRAINER_EMPLOYEE_NO}
-                      {t.TRAINER_NAME && <span className="text-slate-400"> · {t.TRAINER_EMPLOYEE_NO}</span>}
+                      {t.TRAINER_NAME && (t.TRAINER_IS_EXTERNAL ? t.TRAINER_COMPANY : t.TRAINER_EMPLOYEE_NO) && (
+                        <span className="text-slate-400"> · {t.TRAINER_IS_EXTERNAL ? t.TRAINER_COMPANY : t.TRAINER_EMPLOYEE_NO}</span>
+                      )}
                     </span>
                   </p>
                   <p className="flex items-center gap-2">

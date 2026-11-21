@@ -1,76 +1,131 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+// BackEnd/services/employeeApiService.js
+// Reads employees from the ALL_EMPLOYEE view (TFMS schema). SELECT only.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const USE_MOCK = process.env.USE_MOCK_EMPLOYEE_API === "true";
+import 'dotenv/config';
+import oracledb from 'oracledb';
+import { ACTIVE_STATUSES, PLANT_BY_COMPANY, norm } from '../constants/employeeView.js';
 
-/**
- * THE ONLY SHAPE THE REST OF THE APP USES:
- *   { employeeNo, fullName, department, plantCode, isTrainer }
- *
- * When the real REST API arrives, edit ONLY `normalize()` (map its field
- * names to this shape) and the two `real*` functions below. Nothing else
- * in the project needs to change.
- */
-function normalize(raw) {
+// ---- Oracle connection (self-contained so you can test right away) ----
+// If your project already has an Oracle pool/helper, you can replace getPool()
+// with it. Env names match the diagnostic script.
+const {
+  ORACLE_USER, ORACLE_PASSWORD, ORACLE_HOST,
+  ORACLE_PORT = '1521', ORACLE_SID, ORACLE_CLIENT_LIB_DIR,
+} = process.env;
+
+try {
+  oracledb.initOracleClient(ORACLE_CLIENT_LIB_DIR ? { libDir: ORACLE_CLIENT_LIB_DIR } : {});
+} catch (e) {
+  if (!String(e.message).includes('already been initialized')) throw e;
+}
+oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
+
+let poolPromise;
+function getPool() {
+  if (!poolPromise) {
+    poolPromise = oracledb.createPool({
+      user: ORACLE_USER,
+      password: ORACLE_PASSWORD,
+      connectString:
+        `(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=${ORACLE_HOST})(PORT=${ORACLE_PORT}))` +
+        `(CONNECT_DATA=(SID=${ORACLE_SID})))`,
+      poolMin: 0,
+      poolMax: 4,
+      poolTimeout: 60,
+    });
+  }
+  return poolPromise;
+}
+
+async function query(sql, binds = {}) {
+  const pool = await getPool();
+  const conn = await pool.getConnection();
+  try {
+    const res = await conn.execute(sql, binds);
+    return res.rows;
+  } finally {
+    await conn.close();
+  }
+}
+
+// ---- Row -> app shape ----
+const toEmployee = (r) => {
+  const name = (r.EMPNAME ?? '').trim();
+  const employeeNo = String(r.EMNO).trim();
   return {
-    employeeNo: String(raw.employeeNumber).trim(),
-    fullName: raw.name,
-    department: raw.department,
-    // "Plant 1" -> "PLANT1" (must match PLANT_CODE in .env and PLANT_CODE in the DB)
-    plantCode: String(raw.plant).replace(/\s+/g, "").toUpperCase(),
-    isTrainer: Boolean(raw.isTrainer),
+    employeeNo,
+    name,
+    gender:       r.SEX,
+    department:   (r.DEPARTMENT ?? '').trim(),
+    designation:  (r.DESIGNATION ?? '').trim(),
+    company:      r.COMPANY,
+    placeWorking: r.PLACE_WORKING,
+    plantCode:    PLANT_BY_COMPANY[norm(r.COMPANY)] ?? null,
+    status:       r.STATUS,
+    isActive:     ACTIVE_STATUSES.includes(norm(r.STATUS)),
+
+    // Aliases so existing screens/controllers find the name and number
+    // under whichever field name they were written against
+    employeeName: name,
+    empName:      name,
+    fullName:     name,
+    employee_name: name,
+    empNo:        employeeNo,
+    employeeNumber: employeeNo,
   };
+};
+
+const BASE_SELECT = `
+  SELECT EMNO, EMPNAME, SEX, DEPARTMENT, DESIGNATION, COMPANY, PLACE_WORKING, STATUS
+    FROM ALL_EMPLOYEE`;
+
+// ---- One employee (login / signup identity check) ----
+// Returns null if not found OR not in a mapped plant (AMB, Consultant, etc. for now).
+// Check emp.isActive yourself to show an "inactive" message if you want one.
+export async function getEmployeeByNo(empNo) {
+  const rows = await query(
+    `${BASE_SELECT} WHERE TRIM(TO_CHAR(EMNO)) = :empNo`,
+    { empNo: String(empNo).trim() }
+  );
+  if (!rows.length) return null;
+  const emp = toEmployee(rows[0]);
+  return emp.plantCode ? emp : null;
 }
 
-// ---------------------------------------------------------------- MOCK
-let mockEmployees = [];
-if (USE_MOCK) {
-  const text = fs
-    .readFileSync(path.join(__dirname, "../mock/employees.json"), "utf-8")
-    .replace(/^\uFEFF/, ""); // strip BOM if the editor added one
-  mockEmployees = JSON.parse(text).map(normalize);
-  console.log(`ℹ️  Using MOCK employee data (${mockEmployees.length} employees)`);
+// ---- List (plant filter, assign-training checklist, trainer picker) ----
+let cache = { at: 0, data: null };
+const TTL_MS = 10 * 60 * 1000;
+
+export async function listEmployees({ plantCode, activeOnly = true, forceRefresh = false } = {}) {
+  if (forceRefresh || !cache.data || Date.now() - cache.at > TTL_MS) {
+    const rows = await query(`${BASE_SELECT} ORDER BY EMPNAME`);
+    cache = { at: Date.now(), data: rows.map(toEmployee) };
+  }
+  return cache.data.filter(
+    (e) =>
+      e.plantCode &&                                  // only mapped plants for now
+      (!plantCode || e.plantCode === plantCode) &&
+      (!activeOnly || e.isActive)
+  );
+}
+// ---- Compatibility layer: old function names used by existing controllers ----
+
+// Accepts "PLANT1", "Plant I", "Plant 1", 1, "I" ... and returns "PLANT1" etc.
+function toPlantCode(value) {
+  const s = String(value ?? '').trim().toUpperCase().replace(/[\s_-]+/g, '');
+  const map = {
+    '1': 'PLANT1', 'I': 'PLANT1', 'PLANT1': 'PLANT1', 'PLANTI': 'PLANT1',
+    '2': 'PLANT2', 'II': 'PLANT2', 'PLANT2': 'PLANT2', 'PLANTII': 'PLANT2',
+    '3': 'PLANT3', 'III': 'PLANT3', 'PLANT3': 'PLANT3', 'PLANTIII': 'PLANT3',
+  };
+  return map[s] ?? null;
 }
 
-const mockGetByNo = (empNo) =>
-  mockEmployees.find(
-    (e) => e.employeeNo.toUpperCase() === String(empNo).trim().toUpperCase()
-  ) || null;
+export const fetchEmployeeByNo = getEmployeeByNo;
 
-const mockListByPlant = (plantCode) =>
-  plantCode ? mockEmployees.filter((e) => e.plantCode === plantCode) : mockEmployees;
+export const fetchAllEmployees = () => listEmployees();
 
-// ---------------------------------------------------------------- REAL (TODO)
-function notConfigured() {
-  const err = new Error("Employee API is not configured yet.");
-  err.status = 502; // controllers show this message to the user as-is
-  throw err;
-}
-
-async function realGetByNo(/* empNo */) {
-  // TODO: axios.get(`${process.env.EMPLOYEE_API_URL}/employees/${empNo}`) -> normalize(res.data)
-  // Return null when the API says "not found".
-  return notConfigured();
-}
-
-async function realListByPlant(/* plantCode */) {
-  // TODO: axios.get(...) -> res.data.map(normalize)
-  return notConfigured();
-}
-
-async function realListAll() {
-  // TODO: axios.get(...) -> res.data.map(normalize)   (every plant, not just one)
-  return notConfigured();
-}
-
-// ---------------------------------------------------------------- EXPORTS
-export const fetchEmployeeByNo = async (empNo) =>
-  USE_MOCK ? mockGetByNo(empNo) : realGetByNo(empNo);
-
-export const fetchEmployeesByPlant = async (plantCode) =>
-  USE_MOCK ? mockListByPlant(plantCode) : realListByPlant(plantCode);
-
-// Every employee of every plant (trainer management, "add other plants' employees").
-export const fetchAllEmployees = async () => (USE_MOCK ? mockEmployees : realListAll());
+export const fetchEmployeesByPlant = async (plant) => {
+  const code = toPlantCode(plant);
+  return code ? listEmployees({ plantCode: code }) : []; // unknown plant => nobody, never everyone
+};

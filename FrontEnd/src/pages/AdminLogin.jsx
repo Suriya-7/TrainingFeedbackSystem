@@ -33,7 +33,7 @@ function AdminLogin() {
       const response = await authService.login(formData.username, formData.password);
       if (response.success) {
         toast.success("Signed in.");
-        navigate("/admin/dashboard");
+        navigate(response.role === "SYSTEM" ? "/admin/console" : "/admin/dashboard");
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Unable to sign in. Please try again.");

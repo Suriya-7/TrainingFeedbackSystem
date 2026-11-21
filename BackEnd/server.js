@@ -10,6 +10,8 @@ import authRoutes from "./routes/authRoutes.js";
 import trainingRoutes from "./routes/trainingRoutes.js";
 import trainerRoutes from "./routes/trainerRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
+import systemRoutes from "./routes/systemRoutes.js";
+import employeePreviewRoutes from "./routes/employeePreviewRoutes.js"; // TEMP: remove after testing
 import { adminLogin } from "./controllers/authController.js";
 
 const app = express();
@@ -38,6 +40,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/trainings", trainingRoutes);
 app.use("/api/trainers", trainerRoutes);
 app.use("/api/feedback", feedbackRoutes);
+app.use("/api/console", systemRoutes);
+app.use("/api/employees-preview", employeePreviewRoutes); // TEMP: remove after testing
 
 // Your existing frontend (services/authService.js) posts admin login to
 // /api/admin/login — keep that URL working so no frontend change is needed.

@@ -9,6 +9,10 @@ export const searchEmployeesForTrainer = ({ q = "", plant = "" } = {}) =>
 
 export const addTrainer = (employeeNo) => api.post("/trainers", { employeeNo }).then((r) => r.data);
 
+// An outside trainer: name (required) + company (optional).
+export const addExternalTrainer = ({ name, company }) =>
+  api.post("/trainers/external", { name, company }).then((r) => r.data);
+
 export const removeTrainer = (employeeNo) =>
   api.delete(`/trainers/${encodeURIComponent(employeeNo)}`).then((r) => r.data);
 

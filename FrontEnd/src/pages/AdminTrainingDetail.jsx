@@ -96,6 +96,7 @@ function AdminTrainingDetail() {
             <span className="inline-flex items-center gap-1.5">
               <UserRound size={14} />
               Trainer: {training.TRAINER_NAME || training.TRAINER_EMPLOYEE_NO}
+              {training.TRAINER_IS_EXTERNAL && training.TRAINER_COMPANY ? ` (${training.TRAINER_COMPANY})` : ""}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays size={14} />

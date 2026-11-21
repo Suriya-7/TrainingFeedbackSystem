@@ -1,22 +1,7 @@
 import { runQuery, withTransaction, withIdRetry, insertRow, getNextId, raw } from "../utils/db.js";
 import { fetchEmployeeByNo, fetchEmployeesByPlant, fetchAllEmployees } from "../services/employeeApiService.js";
-
-// Trainer employee numbers -> names, for display only. If the employee API is
-// slow or down the pages still load and simply show the employee number.
-async function trainerNames(employeeNos) {
-  const names = {};
-  await Promise.all(
-    [...new Set(employeeNos.filter(Boolean))].map(async (no) => {
-      try {
-        const e = await fetchEmployeeByNo(no);
-        if (e?.fullName) names[no] = e.fullName;
-      } catch {
-        /* show the number instead */
-      }
-    })
-  );
-  return names;
-}
+import { describeTrainers, withTrainerNames, isExternalType, TYPE_EXTERNAL } from "../services/trainerLookup.js";
+import { logAudit, actorOf } from "../utils/audit.js";
 
 // For the "pick employees to assign" checklist.
 //   (default)       this admin's own plant
@@ -39,23 +24,22 @@ export const listAssignableEmployees = async (req, res) => {
   res.json({ success: true, data: employees.map(pick) });
 };
 
-// Trainers for the "Trainer" dropdown: the shared list HR manages, covering ALL plants.
+// Trainers for the "Trainer" dropdown: the shared list HR manages (all plants, internal + external).
 export const listTrainerOptions = async (req, res) => {
   const result = await runQuery(
     `SELECT employee_no FROM trainers WHERE is_active = 1 ORDER BY employee_no`
   );
-  const people = await Promise.all(
-    result.rows.map(async (r) => {
-      try {
-        return await fetchEmployeeByNo(r.EMPLOYEE_NO);
-      } catch {
-        return null;
-      }
-    })
-  );
-  const data = people
-    .filter(Boolean)
-    .map((e) => ({ employeeNo: e.employeeNo, fullName: e.fullName, department: e.department, plantCode: e.plantCode }))
+  const info = await describeTrainers(result.rows.map((r) => r.EMPLOYEE_NO));
+  const data = [...info.values()]
+    .filter((t) => t.fullName)
+    .map((t) => ({
+      employeeNo: t.employeeNo,
+      fullName: t.fullName,
+      company: t.company,
+      department: t.department,
+      plantCode: t.plantCode,
+      trainerType: t.isExternal ? TYPE_EXTERNAL : "INTERNAL",
+    }))
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
   res.json({ success: true, data });
 };
@@ -77,8 +61,7 @@ export const listTrainings = async (req, res) => {
     { plantCode }
   );
 
-  const names = await trainerNames(result.rows.map((r) => r.TRAINER_EMPLOYEE_NO));
-  const data = result.rows.map((r) => ({ ...r, TRAINER_NAME: names[r.TRAINER_EMPLOYEE_NO] || null }));
+  const data = await withTrainerNames(result.rows);
 
   res.json({ success: true, data });
 };
@@ -105,14 +88,13 @@ export const getTrainingDetail = async (req, res) => {
     { id }
   );
 
-  const training = owned.rows[0];
-  const names = await trainerNames([training.TRAINER_EMPLOYEE_NO]);
+  const [training] = await withTrainerNames([owned.rows[0]]);
 
   // `data` is still the plain list of employees (unchanged); `training` is new header info.
   res.json({
     success: true,
     data: result.rows,
-    training: { ...training, TRAINER_NAME: names[training.TRAINER_EMPLOYEE_NO] || null },
+    training,
   });
 };
 
@@ -130,10 +112,15 @@ export const createTraining = async (req, res) => {
 
   // The trainer must be on the shared trainer list (any plant) and be a real employee.
   const trainerRow = await runQuery(
-    `SELECT employee_no FROM trainers WHERE UPPER(employee_no) = :no AND is_active = 1`,
+    `SELECT employee_no, trainer_type FROM trainers WHERE UPPER(employee_no) = :no AND is_active = 1`,
     { no: String(trainerEmployeeNo).trim().toUpperCase() }
   );
-  const trainer = trainerRow.rows.length ? await fetchEmployeeByNo(trainerEmployeeNo) : null;
+  // An outside (external) trainer has no employee record; an internal one must still be a real employee.
+  const trainer = trainerRow.rows.length
+    ? isExternalType(trainerRow.rows[0].TRAINER_TYPE)
+      ? { employeeNo: trainerRow.rows[0].EMPLOYEE_NO }
+      : await fetchEmployeeByNo(trainerEmployeeNo)
+    : null;
   if (!trainer) {
     return res.status(404).json({ success: false, message: "That person is not on the trainer list." });
   }
@@ -195,6 +182,14 @@ export const createTraining = async (req, res) => {
       return newId;
     })
   );
+
+  await logAudit(actorOf(req), "TRAINING_CREATED", { table: "TRAININGS", id: trainingId }, {
+    plant: plantCode,
+    training: courseName,
+    trainer: trainerEmployeeNo,
+    assigned: employees.length,
+    otherPlants: includeOtherPlants === true,
+  });
 
   res.status(201).json({
     success: true,

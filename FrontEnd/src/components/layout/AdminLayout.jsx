@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
-import { LayoutDashboard, PlusCircle, UserCog, LogOut, Menu, X, Building2, ArrowLeft } from "lucide-react";
+import { NavLink, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
+import { LayoutDashboard, PlusCircle, UserCog, LogOut, Menu, X, Building2, ArrowLeft, ScrollText } from "lucide-react";
 
 import BrandMark from "../ui/BrandMark";
 import authService from "../../services/authService";
@@ -11,7 +11,12 @@ const NAV = [
   { to: "/admin/trainers", label: "Trainers", icon: UserCog },
 ];
 
-function NavItems({ onNavigate }) {
+const ALL_PLANTS_NAV = [
+  { to: "/admin/console", label: "Trainings", icon: LayoutDashboard },
+  { to: "/admin/console/activity", label: "Activity log", icon: ScrollText },
+];
+
+function NavItems({ onNavigate, items = NAV }) {
   const { pathname } = useLocation();
   // "Trainings" stays highlighted on a training's detail page too.
   const isActive = (to) =>
@@ -21,7 +26,7 @@ function NavItems({ onNavigate }) {
 
   return (
     <nav className="space-y-1">
-      {NAV.map(({ to, label, icon: Icon }) => (
+      {items.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -40,7 +45,7 @@ function NavItems({ onNavigate }) {
   );
 }
 
-function SidebarFooter({ plant, onLogout }) {
+function SidebarFooter({ plant, onLogout, roleLabel = "Plant admin" }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
@@ -49,7 +54,7 @@ function SidebarFooter({ plant, onLogout }) {
         </div>
         <div className="min-w-0 leading-tight">
           <p className="truncate text-sm font-semibold text-slate-900">{plant || "Plant"}</p>
-          <p className="text-xs text-slate-500">Plant admin</p>
+          <p className="text-xs text-slate-500">{roleLabel}</p>
         </div>
       </div>
       <button
@@ -71,7 +76,10 @@ function AdminLayout({ title, subtitle, back, actions, children, width = "max-w-
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const plant = authService.getPlantName();
+  const allPlants = authService.getRole() === "SYSTEM";
+  const plant = allPlants ? "All plants" : authService.getPlantName();
+  const navItems = allPlants ? ALL_PLANTS_NAV : NAV;
+  const roleLabel = allPlants ? "Administrator" : "Plant admin";
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -88,6 +96,9 @@ function AdminLayout({ title, subtitle, back, actions, children, width = "max-w-
     navigate("/admin/login");
   };
 
+  // The all-plants account only uses its own pages.
+  if (allPlants && !pathname.startsWith("/admin/console")) return <Navigate to="/admin/console" replace />;
+
   return (
     <div className="min-h-dvh lg:pl-64">
       {/* Desktop sidebar */}
@@ -97,10 +108,10 @@ function AdminLayout({ title, subtitle, back, actions, children, width = "max-w-
             <BrandMark />
           </div>
           <div className="mt-6">
-            <NavItems />
+            <NavItems items={navItems} />
           </div>
         </div>
-        <SidebarFooter plant={plant} onLogout={handleLogout} />
+        <SidebarFooter plant={plant} onLogout={handleLogout} roleLabel={roleLabel} />
       </aside>
 
       {/* Mobile / tablet top bar */}
@@ -135,10 +146,10 @@ function AdminLayout({ title, subtitle, back, actions, children, width = "max-w-
                 </button>
               </div>
               <div className="mt-6">
-                <NavItems onNavigate={() => setOpen(false)} />
+                <NavItems items={navItems} onNavigate={() => setOpen(false)} />
               </div>
             </div>
-            <SidebarFooter plant={plant} onLogout={handleLogout} />
+            <SidebarFooter plant={plant} onLogout={handleLogout} roleLabel={roleLabel} />
           </div>
         </div>
       )}

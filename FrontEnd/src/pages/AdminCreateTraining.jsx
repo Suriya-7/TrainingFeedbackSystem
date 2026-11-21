@@ -255,7 +255,9 @@ function AdminCreateTraining() {
                 <option value="">{trainers.length ? "Select trainer…" : "No trainers yet"}</option>
                 {trainers.map((t) => (
                   <option key={t.employeeNo} value={t.employeeNo}>
-                    {t.fullName} ({t.employeeNo}) · {plantLabel(t.plantCode)}
+                    {t.trainerType === "EXTERNAL"
+                      ? `${t.fullName}${t.company ? ` · ${t.company}` : ""} (External)`
+                      : `${t.fullName} (${t.employeeNo}) · ${plantLabel(t.plantCode)}`}
                   </option>
                 ))}
               </Select>

@@ -4,6 +4,7 @@ import {
   listTrainers,
   searchEmployees,
   addTrainer,
+  addExternalTrainer,
   removeTrainer,
   importFlaggedTrainers,
 } from "../controllers/trainerController.js";
@@ -14,7 +15,8 @@ router.use(protect, requireRole("ADMIN"));
 
 router.get("/", listTrainers); // every trainer, all plants
 router.get("/employees", searchEmployees); // employees of all plants (add-trainer picker)
-router.post("/", addTrainer);
+router.post("/", addTrainer); // internal: an employee
+router.post("/external", addExternalTrainer); // external: name + company
 router.post("/import", importFlaggedTrainers);
 router.delete("/:employeeNo", removeTrainer);
 

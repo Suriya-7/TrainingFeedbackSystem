@@ -37,3 +37,9 @@ export const readToken = (token) => {
 
 // Plants the app supports (used for filter chips). Add "PLANT4" here if a plant is ever added.
 export const PLANTS = ["PLANT1", "PLANT2", "PLANT3"];
+
+// Second line under a trainer's name on training cards / headers.
+//   employee trainer  -> "E1042"
+//   external trainer  -> "ABC Pvt Ltd" (company is optional)
+export const trainerSubline = (t) =>
+  t.TRAINER_TYPE === "EXTERNAL" ? t.TRAINER_COMPANY || "" : t.TRAINER_EMPLOYEE_NO;

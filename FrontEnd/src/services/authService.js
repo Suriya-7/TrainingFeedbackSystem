@@ -1,4 +1,5 @@
 import api from "./api";
+import { readToken } from "../utils/format";
 
 const TOKEN_KEY = "adminToken";
 
@@ -50,6 +51,9 @@ const authService = {
       return "";
     }
   },
+
+  // Role stored in the login token (display / routing only — the server enforces access)
+  getRole: () => readToken(localStorage.getItem(TOKEN_KEY) || "")?.role || "",
 
   // Check Login Status
   isAuthenticated: () => {

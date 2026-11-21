@@ -1,4 +1,5 @@
 import { runQuery, insertOne, raw, isDuplicateError } from "../utils/db.js";
+import { logAudit, actorOf } from "../utils/audit.js";
 
 export const listTrainingTypes = async (req, res) => {
   const result = await runQuery(
@@ -21,6 +22,7 @@ export const createTrainingType = async (req, res) => {
       created_at: raw("SYSTIMESTAMP"),
       updated_at: raw("SYSTIMESTAMP"),
     });
+    await logAudit(actorOf(req), "TRAINING_TYPE_CREATED", { table: "TRAINING_TYPES", id }, { name: trainingName.trim() });
     res.status(201).json({ success: true, data: id });
   } catch (error) {
     if (isDuplicateError(error)) {
@@ -44,6 +46,7 @@ export const renameTrainingType = async (req, res) => {
        WHERE training_type_id = :id`,
       { trainingName: trainingName.trim(), id }
     );
+    await logAudit(actorOf(req), "TRAINING_TYPE_RENAMED", { table: "TRAINING_TYPES", id }, { name: trainingName.trim() });
     res.json({ success: true });
   } catch (error) {
     if (isDuplicateError(error)) {
@@ -59,5 +62,6 @@ export const deleteTrainingType = async (req, res) => {
     `UPDATE training_types SET is_active = 0, updated_at = SYSTIMESTAMP WHERE training_type_id = :id`,
     { id }
   );
+  await logAudit(actorOf(req), "TRAINING_TYPE_REMOVED", { table: "TRAINING_TYPES", id });
   res.json({ success: true });
 };

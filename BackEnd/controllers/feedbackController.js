@@ -1,4 +1,5 @@
 import { runQuery } from "../utils/db.js";
+import { logAudit, actorOf } from "../utils/audit.js";
 
 const RATINGS = ["Excellent", "Very Good", "Good", "Acceptable", "Poor"];
 const YES_NO = ["Yes", "No"];
@@ -97,6 +98,8 @@ export const submitFeedback = async (req, res) => {
   if (!updated.rowsAffected) {
     return res.status(409).json({ success: false, message: "This feedback has already been submitted." });
   }
+
+  await logAudit(actorOf(req), "FEEDBACK_SUBMITTED", { table: "TRAINING_FEEDBACK", id }, {});
 
   res.json({ success: true, message: "Feedback submitted." });
 };

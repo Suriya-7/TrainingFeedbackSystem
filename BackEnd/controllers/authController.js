@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 
 import { runQuery, insertOne, raw, isDuplicateError } from "../utils/db.js";
 import { fetchEmployeeByNo } from "../services/employeeApiService.js";
+import { logAudit } from "../utils/audit.js";
 
 function issueToken(payload, expiresIn) {
   return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn });
@@ -90,6 +91,7 @@ export const setEmployeePassword = async (req, res) => {
       { id: employee.employeeNo, role: "EMPLOYEE", plantCode: employee.plantCode },
       "8h"
     );
+    await logAudit({ type: "EMPLOYEE", ref: employee.employeeNo }, "EMPLOYEE_REGISTERED", { table: "EMPLOYEE_CREDENTIALS" }, { plant: employee.plantCode });
 
     return res.status(201).json({ success: true, token, fullName: employee.fullName });
   } catch (error) {
@@ -176,11 +178,25 @@ const sameSecret = (a, b) =>
     crypto.createHash("sha256").update(String(b)).digest()
   );
 
-export const adminLogin = (req, res) => {
+// One extra account that is not tied to a plant (kept only in .env).
+const loadSystemAccount = () => {
+  const username = process.env.SYS_USERNAME;
+  const password = process.env.SYS_PASSWORD;
+  return username && password ? { username, password } : null;
+};
+
+export const adminLogin = async (req, res) => {
   const { username, password } = req.body || {};
 
   if (!username || !password) {
     return res.status(401).json({ success: false, message: "Invalid admin credentials." });
+  }
+
+  const sys = loadSystemAccount();
+  if (sys && sameSecret(username, sys.username) && sameSecret(password, sys.password)) {
+    const token = issueToken({ id: "SYSTEM", role: "SYSTEM", plantCode: "ALL" }, "8h");
+    await logAudit({ type: "ADMIN", ref: "MASTER" }, "LOGIN", {}, {});
+    return res.json({ success: true, token, plantCode: "ALL", role: "SYSTEM" });
   }
 
   const accounts = loadAdminAccounts();
@@ -197,5 +213,6 @@ export const adminLogin = (req, res) => {
   }
 
   const token = issueToken({ id: account.username, role: "ADMIN", plantCode: account.plantCode }, "12h");
-  return res.json({ success: true, token, plantCode: account.plantCode });
+  await logAudit({ type: "ADMIN", ref: account.plantCode }, "LOGIN", {}, {});
+  return res.json({ success: true, token, plantCode: account.plantCode, role: "ADMIN" });
 };
