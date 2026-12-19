@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Check, Search, Send, X, Building2, EyeOff } from "lucide-react";
+import { Plus, Check, Search, Send, X } from "lucide-react";
 import { toast } from "react-toastify";
 
 import AdminLayout from "../components/layout/AdminLayout";
 import Button from "../components/ui/Button";
 import Select from "../components/ui/Select";
-import PlantTag from "../components/ui/PlantTag";
 import { PageLoader } from "../components/ui/Skeleton";
 import {
   getTrainingTypes,
@@ -15,23 +14,21 @@ import {
   getTrainerOptions,
   createTraining,
 } from "../services/trainingApi";
-import authService from "../services/authService";
 import { initials, plantLabel, PLANTS } from "../utils/format";
+import { adminPaths, isMaster } from "../utils/adminPaths";
 
 function AdminCreateTraining() {
   const navigate = useNavigate();
-  const ownPlant = authService.getPlantCode();
-  const otherPlants = PLANTS.filter((p) => p !== ownPlant);
+  const master = isMaster();
+  const paths = adminPaths();
 
   const [types, setTypes] = useState([]);
   const [trainers, setTrainers] = useState([]);
-  const [ownEmployees, setOwnEmployees] = useState([]);
-  const [otherEmployees, setOtherEmployees] = useState([]);
-  const [showOthers, setShowOthers] = useState(false);
-  const [loadingOthers, setLoadingOthers] = useState(false);
+  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const [plantCode, setPlantCode] = useState(""); // Master only: which plant this training belongs to
   const [trainingTypeId, setTrainingTypeId] = useState("");
   const [newTypeName, setNewTypeName] = useState("");
   const [showNewType, setShowNewType] = useState(false);
@@ -41,53 +38,17 @@ function AdminCreateTraining() {
 
   const [search, setSearch] = useState("");
   const [dept, setDept] = useState("all");
-  const [plantFilter, setPlantFilter] = useState("all");
 
   useEffect(() => {
-    Promise.all([getTrainingTypes(), getAssignableEmployees("own"), getTrainerOptions()])
+    Promise.all([getTrainingTypes(), getAssignableEmployees(), getTrainerOptions()])
       .then(([typesRes, empRes, trainerRes]) => {
         setTypes(typesRes.data);
-        setOwnEmployees(empRes.data);
+        setEmployees(empRes.data);
         setTrainers(trainerRes.data);
       })
       .catch(() => toast.error("Could not load setup data."))
       .finally(() => setLoading(false));
   }, []);
-
-  const ownNos = useMemo(() => new Set(ownEmployees.map((e) => e.employeeNo)), [ownEmployees]);
-
-  // "Add other plant employees to this training"
-  const handleShowOthers = async () => {
-    setShowOthers(true);
-    setPlantFilter("all");
-    if (otherEmployees.length > 0) return;
-    try {
-      setLoadingOthers(true);
-      const res = await getAssignableEmployees("others");
-      setOtherEmployees(res.data);
-    } catch {
-      toast.error("Could not load other plants' employees.");
-      setShowOthers(false);
-    } finally {
-      setLoadingOthers(false);
-    }
-  };
-
-  const handleHideOthers = () => {
-    // Drop anyone picked from another plant so nothing hidden stays selected.
-    let removed = 0;
-    setSelectedEmployees((prev) => {
-      const next = new Set();
-      prev.forEach((no) => {
-        if (ownNos.has(no)) next.add(no);
-        else removed++;
-      });
-      return next;
-    });
-    setShowOthers(false);
-    setPlantFilter("all");
-    if (removed) toast.info("Other plants' employees were removed from this training.");
-  };
 
   const handleAddType = async () => {
     if (!newTypeName.trim()) return;
@@ -116,24 +77,26 @@ function AdminCreateTraining() {
     });
   };
 
-  // Everyone that can be ticked right now: own plant, plus other plants once the button is used.
+  // Everyone of every plant, except the chosen trainer.
   const pool = useMemo(
-    () => (showOthers ? [...ownEmployees, ...otherEmployees] : ownEmployees).filter((e) => e.employeeNo !== trainerEmployeeNo),
-    [ownEmployees, otherEmployees, showOthers, trainerEmployeeNo]
+    () => employees.filter((e) => e.employeeNo !== trainerEmployeeNo),
+    [employees, trainerEmployeeNo]
   );
   const departments = useMemo(
     () => [...new Set(pool.map((e) => e.department).filter(Boolean))].sort(),
     [pool]
   );
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    // Ignore case and dots; every typed word must appear in the name or number ("A.SURIYA" = "suriya a").
+    const clean = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const words = clean(search).split(" ").filter(Boolean);
     return pool.filter((e) => {
-      if (plantFilter !== "all" && e.plantCode !== plantFilter) return false;
       if (dept !== "all" && e.department !== dept) return false;
-      if (!q) return true;
-      return e.fullName.toLowerCase().includes(q) || e.employeeNo.toLowerCase().includes(q);
+      if (!words.length) return true;
+      const haystack = `${clean(e.fullName)} ${clean(e.employeeNo)}`;
+      return words.every((w) => haystack.includes(w));
     });
-  }, [pool, search, dept, plantFilter]);
+  }, [pool, search, dept]);
 
   // If the chosen trainer was ticked as a participant, drop them.
   useEffect(() => {
@@ -146,7 +109,6 @@ function AdminCreateTraining() {
     });
   }, [trainerEmployeeNo]);
 
-  const otherSelected = [...selectedEmployees].filter((no) => !ownNos.has(no)).length;
   const allShownSelected = shown.length > 0 && shown.every((e) => selectedEmployees.has(e.employeeNo));
   const toggleAllShown = () => {
     setSelectedEmployees((prev) => {
@@ -159,6 +121,10 @@ function AdminCreateTraining() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (master && !plantCode) {
+      toast.error("Choose the plant this training belongs to.");
+      return;
+    }
     if (!trainingTypeId || !trainerEmployeeNo || selectedEmployees.size === 0) {
       toast.error("Pick a training, a trainer, and at least one employee.");
       return;
@@ -170,10 +136,10 @@ function AdminCreateTraining() {
         trainingTypeId: Number(trainingTypeId),
         trainerEmployeeNo,
         employeeNos: Array.from(selectedEmployees),
-        includeOtherPlants: otherSelected > 0,
+        ...(master ? { plantCode } : {}),
       });
       toast.success("Training assigned.");
-      navigate("/admin/dashboard");
+      navigate(paths.home);
     } catch (err) {
       toast.error(err.response?.data?.message || "Could not assign training.");
     } finally {
@@ -189,11 +155,11 @@ function AdminCreateTraining() {
     );
   }
 
-  const ready = trainingTypeId && trainerEmployeeNo && selectedEmployees.size > 0;
+  const ready = (!master || plantCode) && trainingTypeId && trainerEmployeeNo && selectedEmployees.size > 0;
 
   return (
     <AdminLayout
-      back={{ to: "/admin/dashboard", label: "All trainings" }}
+      back={{ to: paths.home, label: "All trainings" }}
       title="Assign training"
       subtitle="Choose the training and trainer, then pick who should give feedback."
     >
@@ -205,6 +171,20 @@ function AdminCreateTraining() {
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">1</span>
               <h2 className="text-base font-bold text-slate-900">Training details</h2>
             </div>
+
+            {master && (
+              <div>
+                <Select label="Plant" value={plantCode} onChange={(e) => setPlantCode(e.target.value)}>
+                  <option value="">Select plant…</option>
+                  {PLANTS.map((p) => (
+                    <option key={p} value={p}>
+                      {plantLabel(p)}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-2 text-xs text-slate-500">The training is recorded under this plant. Participants can be from any plant.</p>
+              </div>
+            )}
 
             <div>
               <Select label="Training" value={trainingTypeId} onChange={(e) => setTrainingTypeId(e.target.value)}>
@@ -257,13 +237,13 @@ function AdminCreateTraining() {
                   <option key={t.employeeNo} value={t.employeeNo}>
                     {t.trainerType === "EXTERNAL"
                       ? `${t.fullName}${t.company ? ` · ${t.company}` : ""} (External)`
-                      : `${t.fullName} (${t.employeeNo}) · ${plantLabel(t.plantCode)}`}
+                      : `${t.fullName} (${t.employeeNo})`}
                   </option>
                 ))}
               </Select>
               <p className="mt-2 text-xs text-slate-500">
-                Trainers from all plants are listed.{" "}
-                <Link to="/admin/trainers" className="font-medium text-brand-700 hover:text-brand-900">
+                Everyone on the shared trainer list is shown.{" "}
+                <Link to={paths.trainers} className="font-medium text-brand-700 hover:text-brand-900">
                   Add or remove trainers
                 </Link>
               </p>
@@ -280,45 +260,8 @@ function AdminCreateTraining() {
                 </div>
                 <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">
                   {selectedEmployees.size} selected
-                  {otherSelected > 0 && ` · ${otherSelected} other plant`}
                 </span>
               </div>
-
-              {/* Other plants: button / switch */}
-              {showOthers ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5">
-                  <p className="flex items-center gap-2 text-sm font-medium text-brand-900">
-                    <Building2 size={16} />
-                    Including {otherPlants.map(plantLabel).join(" & ")} employees
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleHideOthers}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:text-brand-900"
-                  >
-                    <EyeOff size={15} /> Hide
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleShowOthers}
-                  disabled={loadingOthers}
-                  className="mt-4 flex w-full items-center gap-3 rounded-xl border border-dashed border-brand-300 bg-brand-50/50 px-4 py-3 text-left transition hover:border-brand-500 hover:bg-brand-50 disabled:opacity-60"
-                >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 shadow-card">
-                    <Plus size={18} />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-brand-900">
-                      {loadingOthers ? "Loading…" : "Add other plant employees to this training"}
-                    </span>
-                    <span className="block text-xs text-slate-500">
-                      Shows {otherPlants.map(plantLabel).join(" and ")} employees
-                    </span>
-                  </span>
-                </button>
-              )}
 
               <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
                 <div className="relative flex-1">
@@ -341,23 +284,6 @@ function AdminCreateTraining() {
                 </Select>
               </div>
 
-              {showOthers && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {[{ key: "all", label: "All" }, { key: ownPlant, label: `${plantLabel(ownPlant)} (yours)` }, ...otherPlants.map((p) => ({ key: p, label: plantLabel(p) }))].map((c) => (
-                    <button
-                      key={c.key}
-                      type="button"
-                      onClick={() => setPlantFilter(c.key)}
-                      className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
-                        plantFilter === c.key ? "bg-brand-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                      }`}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={toggleAllShown}
@@ -369,13 +295,11 @@ function AdminCreateTraining() {
             </div>
 
             <ul className="max-h-[26rem] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100">
-              {loadingOthers && <li className="px-6 py-10 text-center text-sm text-slate-500">Loading other plants…</li>}
-              {!loadingOthers && shown.length === 0 && (
+              {shown.length === 0 && (
                 <li className="px-6 py-10 text-center text-sm text-slate-500">No employees match.</li>
               )}
               {shown.map((emp) => {
                 const on = selectedEmployees.has(emp.employeeNo);
-                const isOther = !ownNos.has(emp.employeeNo);
                 return (
                   <li key={emp.employeeNo}>
                     <label
@@ -405,7 +329,6 @@ function AdminCreateTraining() {
                           {emp.employeeNo} · {emp.department}
                         </span>
                       </span>
-                      {isOther && <PlantTag code={emp.plantCode} />}
                     </label>
                   </li>
                 );

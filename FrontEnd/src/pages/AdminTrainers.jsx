@@ -8,7 +8,6 @@ import AdminLayout from "../components/layout/AdminLayout";
 import Button from "../components/ui/Button";
 import Field from "../components/ui/Field";
 import EmptyState from "../components/ui/EmptyState";
-import PlantTag from "../components/ui/PlantTag";
 import { Skeleton } from "../components/ui/Skeleton";
 import {
   getTrainers,
@@ -18,15 +17,17 @@ import {
   removeTrainer,
   importTrainers,
 } from "../services/trainerApi";
-import { initials, plantLabel, PLANTS } from "../utils/format";
+import { initials } from "../utils/format";
+import { adminPaths } from "../utils/adminPaths";
 
 const errorText = (err, fallback) => err.response?.data?.message || fallback;
 
-function PlantChips({ value, onChange, withExternal = false }) {
+// "All" / "Internal" / "External" filter for the current-trainers list (no plant-wise split).
+function TypeChips({ value, onChange }) {
   const items = [
     { key: "", label: "All" },
-    ...PLANTS.map((p) => ({ key: p, label: plantLabel(p) })),
-    ...(withExternal ? [{ key: "EXTERNAL", label: "External" }] : []),
+    { key: "INTERNAL", label: "Employees" },
+    { key: "EXTERNAL", label: "External" },
   ];
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -80,13 +81,12 @@ function AdminTrainers() {
   const [trainers, setTrainers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [listQuery, setListQuery] = useState("");
-  const [listPlant, setListPlant] = useState("");
+  const [listType, setListType] = useState("");
   const [removing, setRemoving] = useState(null);
   const [importing, setImporting] = useState(false);
 
   // ---- add trainer picker ----
   const [query, setQuery] = useState("");
-  const [plant, setPlant] = useState("");
   const [results, setResults] = useState({ data: [], total: 0 });
   const [searching, setSearching] = useState(true);
   const [adding, setAdding] = useState(null);
@@ -112,21 +112,21 @@ function AdminTrainers() {
   useEffect(() => {
     setSearching(true);
     const t = setTimeout(() => {
-      searchEmployeesForTrainer({ q: query, plant })
+      searchEmployeesForTrainer({ q: query })
         .then((res) => setResults({ data: res.data, total: res.total }))
         .catch((err) => toast.error(errorText(err, "Could not search employees.")))
         .finally(() => setSearching(false));
     }, 300);
     return () => clearTimeout(t);
-  }, [query, plant]);
+  }, [query]);
 
   const shownTrainers = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
     return trainers
       .filter((t) => {
-        if (!listPlant) return true;
-        if (listPlant === "EXTERNAL") return t.trainerType === "EXTERNAL";
-        return t.plantCode === listPlant;
+        if (!listType) return true;
+        if (listType === "EXTERNAL") return t.trainerType === "EXTERNAL";
+        return t.trainerType !== "EXTERNAL";
       })
       .filter(
         (t) =>
@@ -137,7 +137,7 @@ function AdminTrainers() {
           String(t.company || "").toLowerCase().includes(q)
       )
       .sort((a, b) => String(a.fullName || a.employeeNo).localeCompare(String(b.fullName || b.employeeNo)));
-  }, [trainers, listQuery, listPlant]);
+  }, [trainers, listQuery, listType]);
 
   const handleAdd = async (emp) => {
     try {
@@ -255,7 +255,7 @@ function AdminTrainers() {
               </span>
             </div>
             <SearchBox value={listQuery} onChange={setListQuery} placeholder="Search trainers" />
-            <PlantChips value={listPlant} onChange={setListPlant} withExternal />
+            <TypeChips value={listType} onChange={setListType} />
           </div>
 
           <div className="border-t border-slate-100">
@@ -303,12 +303,10 @@ function AdminTrainers() {
                         )}
                       </p>
                     </div>
-                    {t.trainerType === "EXTERNAL" ? (
+                    {t.trainerType === "EXTERNAL" && (
                       <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">
                         External
                       </span>
-                    ) : (
-                      <PlantTag code={t.plantCode} />
                     )}
                     <Button
                       size="sm"
@@ -357,7 +355,6 @@ function AdminTrainers() {
             {addMode === "employee" && (
               <>
                 <SearchBox value={query} onChange={setQuery} placeholder="Search by name, number or department" />
-                <PlantChips value={plant} onChange={setPlant} />
               </>
             )}
           </div>
@@ -409,7 +406,6 @@ function AdminTrainers() {
                           {e.employeeNo} · {e.department}
                         </p>
                       </div>
-                      <PlantTag code={e.plantCode} />
                       {e.isTrainer ? (
                         <span className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700">
                           <Check size={14} /> Trainer
@@ -440,7 +436,7 @@ function AdminTrainers() {
       </div>
 
       <p className="mt-6 text-center text-xs text-slate-400">
-        Ready to use them? <Link to="/admin/trainings/new" className="font-medium text-brand-700 hover:text-brand-900">Assign a training →</Link>
+        Ready to use them? <Link to={adminPaths().newTraining} className="font-medium text-brand-700 hover:text-brand-900">Assign a training →</Link>
       </p>
     </AdminLayout>
   );

@@ -1,27 +1,22 @@
 import { runQuery, withTransaction, withIdRetry, insertRow, getNextId, raw } from "../utils/db.js";
-import { fetchEmployeeByNo, fetchEmployeesByPlant, fetchAllEmployees } from "../services/employeeApiService.js";
+import { fetchEmployeeByNo, fetchAllEmployees } from "../services/employeeApiService.js";
 import { describeTrainers, withTrainerNames, isExternalType, TYPE_EXTERNAL } from "../services/trainerLookup.js";
 import { logAudit, actorOf } from "../utils/audit.js";
+import { PLANTS } from "../constants/employeeView.js";
 
-// For the "pick employees to assign" checklist.
-//   (default)       this admin's own plant
-//   ?scope=others   every OTHER plant (the "Add other plant employees" button)
+// For the "pick employees to assign" checklist: EVERY employee of ALL plants,
+// whichever plant's HR is logged in.
 export const listAssignableEmployees = async (req, res) => {
-  const plantCode = req.user.plantCode;
-  const pick = (e) => ({
-    employeeNo: e.employeeNo,
-    fullName: e.fullName,
-    department: e.department,
-    plantCode: e.plantCode,
+  const employees = await fetchAllEmployees();
+  res.json({
+    success: true,
+    data: employees.map((e) => ({
+      employeeNo: e.employeeNo,
+      fullName: e.fullName,
+      department: e.department,
+      plantCode: e.plantCode,
+    })),
   });
-
-  if (req.query.scope === "others") {
-    const all = await fetchAllEmployees();
-    return res.json({ success: true, data: all.filter((e) => e.plantCode !== plantCode).map(pick) });
-  }
-
-  const employees = await fetchEmployeesByPlant(plantCode);
-  res.json({ success: true, data: employees.map(pick) });
 };
 
 // Trainers for the "Trainer" dropdown: the shared list HR manages (all plants, internal + external).
@@ -70,13 +65,14 @@ export const listTrainings = async (req, res) => {
 export const getTrainingDetail = async (req, res) => {
   const { id } = req.params;
 
-  // An admin may only open trainings that belong to their own plant.
+  // HR may only open trainings of their own plant; the Master admin may open any.
+  const master = req.user.role === "SYSTEM";
   const owned = await runQuery(
-    `SELECT t.training_id, tt.training_name, t.trainer_employee_no, t.created_at
+    `SELECT t.training_id, t.plant_code, tt.training_name, t.trainer_employee_no, t.created_at
        FROM trainings t
        JOIN training_types tt ON tt.training_type_id = t.training_type_id
-      WHERE t.training_id = :id AND t.plant_code = :plantCode`,
-    { id, plantCode: req.user.plantCode }
+      WHERE t.training_id = :id${master ? "" : " AND t.plant_code = :plantCode"}`,
+    master ? { id } : { id, plantCode: req.user.plantCode }
   );
   if (owned.rows.length === 0) {
     return res.status(404).json({ success: false, message: "Training not found." });
@@ -100,8 +96,16 @@ export const getTrainingDetail = async (req, res) => {
 
 // Create a session + bulk-assign in one all-or-nothing call.
 export const createTraining = async (req, res) => {
-  const { trainingTypeId, trainerEmployeeNo, employeeNos, includeOtherPlants } = req.body;
-  const plantCode = req.user.plantCode;
+  const { trainingTypeId, trainerEmployeeNo, employeeNos } = req.body;
+
+  // HR's trainings belong to their own plant. The Master admin picks the plant.
+  let plantCode = req.user.plantCode;
+  if (req.user.role === "SYSTEM") {
+    plantCode = String(req.body.plantCode || "").trim().toUpperCase();
+    if (!PLANTS.some((p) => p.code === plantCode)) {
+      return res.status(400).json({ success: false, message: "Choose the plant this training belongs to." });
+    }
+  }
 
   if (!trainingTypeId || !trainerEmployeeNo || !Array.isArray(employeeNos) || employeeNos.length === 0) {
     return res.status(400).json({
@@ -140,10 +144,9 @@ export const createTraining = async (req, res) => {
     (n) => n && n !== trainerEmployeeNo
   );
   const looked = await Promise.all(wanted.map((n) => fetchEmployeeByNo(n)));
-  // Own plant only, unless HR switched on "Add other plant employees".
-  const isMine = (e) => e && (includeOtherPlants === true || e.plantCode === plantCode);
-  const employees = looked.filter(isMine);
-  const notFound = wanted.filter((_, i) => !isMine(looked[i]));
+  // Any real employee of any plant can be assigned.
+  const employees = looked.filter(Boolean);
+  const notFound = wanted.filter((_, i) => !looked[i]);
 
   if (employees.length === 0) {
     return res.status(400).json({ success: false, message: "None of the selected employees could be found." });
@@ -188,7 +191,7 @@ export const createTraining = async (req, res) => {
     training: courseName,
     trainer: trainerEmployeeNo,
     assigned: employees.length,
-    otherPlants: includeOtherPlants === true,
+    otherPlants: employees.some((e) => e.plantCode !== plantCode),
   });
 
   res.status(201).json({

@@ -17,7 +17,7 @@ import { downloadTrainingPdfs, downloadFeedbackPdf } from "../controllers/pdfCon
 
 const router = express.Router();
 
-router.use(protect, requireRole("ADMIN"));
+router.use(protect, requireRole("ADMIN", "SYSTEM")); // HR (own plant) + Master (everything)
 
 router.get("/types", listTrainingTypes);
 router.post("/types", createTrainingType);

@@ -11,7 +11,8 @@ import {
 
 const router = express.Router();
 
-router.use(protect, requireRole("ADMIN"));
+// One shared trainer list: HR (any plant) and the Master admin can both manage it.
+router.use(protect, requireRole("ADMIN", "SYSTEM"));
 
 router.get("/", listTrainers); // every trainer, all plants
 router.get("/employees", searchEmployees); // employees of all plants (add-trainer picker)

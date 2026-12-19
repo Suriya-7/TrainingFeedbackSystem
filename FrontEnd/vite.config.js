@@ -6,6 +6,6 @@ export default defineConfig({
   server: {
     // Development only (npm run dev): forward /api calls to the backend, so the
     // website can call "/api" exactly like it does when hosted on the server.
-    proxy: { "/api": "http://localhost:5000" },
+    proxy: { "/api": "http://localhost:5002" },
   },
 });

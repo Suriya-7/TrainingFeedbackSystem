@@ -1,5 +1,5 @@
 import { runQuery } from "../utils/db.js";
-import { fetchEmployeeByNo } from "./employeeApiService.js";
+import { fetchEmployeeAnyStatus } from "./employeeApiService.js";
 
 /* ------------------------------------------------------------------ *
  *  TRAINERS: internal (an employee) and external (outside person).
@@ -71,7 +71,7 @@ export async function describeTrainers(employeeNos) {
       }
       let e = null;
       try {
-        e = await fetchEmployeeByNo(no);
+        e = await fetchEmployeeAnyStatus(no);
       } catch {
         /* employee API down: show the number only */
       }

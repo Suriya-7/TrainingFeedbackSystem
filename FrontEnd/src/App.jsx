@@ -11,11 +11,12 @@ import AdminTrainingDetail from "./pages/AdminTrainingDetail";
 import AdminTrainers from "./pages/AdminTrainers";
 import ConsoleTrainings from "./pages/ConsoleTrainings";
 import ConsoleActivity from "./pages/ConsoleActivity";
+import AdminAnalysis from "./pages/AdminAnalysis";
+import AdminPasswordReset from "./pages/AdminPasswordReset";
 
 import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/ProtectedRoute";
 import SystemRoute from "./components/SystemRoute";
-import EmployeePreview from './pages/EmployeePreview';
 function App() {
   return (
     <BrowserRouter>
@@ -73,6 +74,22 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/admin/analysis"
+          element={
+            <ProtectedRoute>
+              <AdminAnalysis />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/password-reset"
+          element={
+            <ProtectedRoute>
+              <AdminPasswordReset />
+            </ProtectedRoute>
+          }
+        />
 
         <Route
           path="/admin/console"
@@ -90,7 +107,46 @@ function App() {
             </SystemRoute>
           }
         />
-       <Route path="/employees-preview" element={<EmployeePreview />} />
+        <Route
+          path="/admin/console/analysis"
+          element={
+            <SystemRoute>
+              <AdminAnalysis />
+            </SystemRoute>
+          }
+        />
+        <Route
+          path="/admin/console/trainers"
+          element={
+            <SystemRoute>
+              <AdminTrainers />
+            </SystemRoute>
+          }
+        />
+        <Route
+          path="/admin/console/password-reset"
+          element={
+            <SystemRoute>
+              <AdminPasswordReset />
+            </SystemRoute>
+          }
+        />
+        <Route
+          path="/admin/console/trainings/new"
+          element={
+            <SystemRoute>
+              <AdminCreateTraining />
+            </SystemRoute>
+          }
+        />
+        <Route
+          path="/admin/console/trainings/:id"
+          element={
+            <SystemRoute>
+              <AdminTrainingDetail />
+            </SystemRoute>
+          }
+        />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>

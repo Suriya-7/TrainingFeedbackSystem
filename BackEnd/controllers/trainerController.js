@@ -1,5 +1,5 @@
 import { runQuery, insertRow, getNextId, withTransaction, withIdRetry, insertOne, raw, isDuplicateError } from "../utils/db.js";
-import { fetchAllEmployees, fetchEmployeeByNo } from "../services/employeeApiService.js";
+import { fetchAllEmployees, fetchEmployeeByNo, fetchEmployeeAnyStatus } from "../services/employeeApiService.js";
 import {
   TYPE_INTERNAL,
   TYPE_EXTERNAL,
@@ -78,7 +78,7 @@ export const listTrainers = guarded(async (req, res) => {
 
       let e = null;
       try {
-        e = await fetchEmployeeByNo(row.EMPLOYEE_NO);
+        e = await fetchEmployeeAnyStatus(row.EMPLOYEE_NO);
       } catch {
         /* employee API down: show the number only */
       }

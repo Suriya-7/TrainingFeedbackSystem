@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import AdminLayout from "../components/layout/AdminLayout";
 import Button from "../components/ui/Button";
 import StatCard from "../components/ui/StatCard";
+import PlantTag from "../components/ui/PlantTag";
 import StatusBadge from "../components/ui/StatusBadge";
 import ProgressBar from "../components/ui/ProgressBar";
 import EmptyState from "../components/ui/EmptyState";
@@ -13,6 +14,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { getTrainingDetail, downloadTrainingZip, downloadFeedbackPdf } from "../services/trainingApi";
 import { saveBlob, filenameFromResponse, blobErrorMessage } from "../utils/download";
 import { formatDate, formatDateTime, initials } from "../utils/format";
+import { adminPaths, isMaster } from "../utils/adminPaths";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -88,7 +90,7 @@ function AdminTrainingDetail() {
 
   return (
     <AdminLayout
-      back={{ to: "/admin/dashboard", label: "All trainings" }}
+      back={{ to: adminPaths().home, label: "All trainings" }}
       title={loading ? "Loading…" : title}
       subtitle={
         training && (
@@ -102,6 +104,7 @@ function AdminTrainingDetail() {
               <CalendarDays size={14} />
               {formatDate(training.CREATED_AT)}
             </span>
+            {isMaster() && training.PLANT_CODE && <PlantTag code={training.PLANT_CODE} />}
           </span>
         )
       }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, GraduationCap, Clock, CheckCircle2, Layers, UserRound, CalendarDays, Trash2 } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Search, GraduationCap, Clock, CheckCircle2, Layers, UserRound, CalendarDays, Trash2, Plus, Users } from "lucide-react";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
 
@@ -13,6 +14,7 @@ import PlantTag from "../components/ui/PlantTag";
 import { Skeleton } from "../components/ui/Skeleton";
 import { getAllTrainings, deleteTraining } from "../services/consoleApi";
 import { formatDate, plantLabel, PLANTS } from "../utils/format";
+import { adminPaths } from "../utils/adminPaths";
 
 const FILTERS = [
   { key: "open", label: "Ongoing" },
@@ -21,6 +23,8 @@ const FILTERS = [
 ];
 
 function ConsoleTrainings() {
+  const navigate = useNavigate();
+  const paths = adminPaths();
   const [trainings, setTrainings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -119,7 +123,15 @@ function ConsoleTrainings() {
   };
 
   return (
-    <AdminLayout title="Trainings" subtitle="Current trainings across all three plants.">
+    <AdminLayout
+      title="Trainings"
+      subtitle="Current trainings across all three plants. Open one to see who finished and who has not."
+      actions={
+        <Button icon={Plus} onClick={() => navigate(paths.newTraining)}>
+          Assign training
+        </Button>
+      }
+    >
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard icon={GraduationCap} label="Ongoing trainings" value={loading ? "–" : totals.ongoing} />
         <StatCard icon={Clock} label="Pending responses" value={loading ? "–" : totals.pending} tone="amber" />
@@ -188,7 +200,11 @@ function ConsoleTrainings() {
             {visible.map((t) => (
               <div key={t.TRAINING_ID} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
-                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-slate-900">{t.TRAINING_NAME}</h2>
+                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-slate-900">
+                    <Link to={paths.detail(t.TRAINING_ID)} className="hover:text-brand-700">
+                      {t.TRAINING_NAME}
+                    </Link>
+                  </h2>
                   <PlantTag code={t.PLANT_CODE} />
                 </div>
 
@@ -219,7 +235,10 @@ function ConsoleTrainings() {
                   {t.pending > 0 && <p className="mt-2 text-xs text-amber-700">{t.pending} pending</p>}
                 </div>
 
-                <div className="mt-4 border-t border-slate-100 pt-3">
+                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                  <Button size="sm" variant="secondary" icon={Users} onClick={() => navigate(paths.detail(t.TRAINING_ID))}>
+                    View members
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"

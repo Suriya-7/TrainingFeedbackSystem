@@ -15,15 +15,16 @@ const asId = (value) => {
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
-// An admin may only download PDFs of their OWN plant's trainings.
+// HR may only download PDFs of their OWN plant's trainings; the Master admin may download any.
 // Returns the training (with its plant) or null.
-async function findOwnTraining(trainingId, plantCode) {
+async function findOwnTraining(trainingId, user) {
+  const master = user?.role === "SYSTEM";
   const result = await runQuery(
     `SELECT t.training_id, t.plant_code, tt.training_name
        FROM trainings t
        JOIN training_types tt ON tt.training_type_id = t.training_type_id
-      WHERE t.training_id = :trainingId AND t.plant_code = :plantCode`,
-    { trainingId, plantCode }
+      WHERE t.training_id = :trainingId${master ? "" : " AND t.plant_code = :plantCode"}`,
+    master ? { trainingId } : { trainingId, plantCode: user.plantCode }
   );
   return result.rows[0] || null;
 }
@@ -35,7 +36,7 @@ export const downloadTrainingPdfs = async (req, res) => {
     return res.status(400).json({ success: false, message: "Invalid training id." });
   }
 
-  const training = await findOwnTraining(trainingId, req.user.plantCode);
+  const training = await findOwnTraining(trainingId, req.user);
   if (!training) {
     return res.status(404).json({ success: false, message: "Training not found." });
   }
@@ -92,7 +93,7 @@ export const downloadFeedbackPdf = async (req, res) => {
     return res.status(400).json({ success: false, message: "Invalid id." });
   }
 
-  const training = await findOwnTraining(trainingId, req.user.plantCode);
+  const training = await findOwnTraining(trainingId, req.user);
   if (!training) {
     return res.status(404).json({ success: false, message: "Training not found." });
   }

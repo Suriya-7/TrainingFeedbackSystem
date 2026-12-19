@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
-import { LayoutDashboard, PlusCircle, UserCog, LogOut, Menu, X, Building2, ArrowLeft, ScrollText } from "lucide-react";
+import { LayoutDashboard, PlusCircle, UserCog, LogOut, Menu, X, Building2, ArrowLeft, ScrollText, BarChart3, KeyRound } from "lucide-react";
 
 import BrandMark from "../ui/BrandMark";
 import authService from "../../services/authService";
@@ -9,20 +9,29 @@ const NAV = [
   { to: "/admin/dashboard", label: "Trainings", icon: LayoutDashboard },
   { to: "/admin/trainings/new", label: "Assign training", icon: PlusCircle },
   { to: "/admin/trainers", label: "Trainers", icon: UserCog },
+  { to: "/admin/analysis", label: "Analysis", icon: BarChart3 },
+  { to: "/admin/password-reset", label: "Reset password", icon: KeyRound },
 ];
 
 const ALL_PLANTS_NAV = [
   { to: "/admin/console", label: "Trainings", icon: LayoutDashboard },
+  { to: "/admin/console/trainings/new", label: "Assign training", icon: PlusCircle },
+  { to: "/admin/console/analysis", label: "Analysis", icon: BarChart3 },
+  { to: "/admin/console/trainers", label: "Trainers", icon: UserCog },
+  { to: "/admin/console/password-reset", label: "Reset password", icon: KeyRound },
   { to: "/admin/console/activity", label: "Activity log", icon: ScrollText },
 ];
 
 function NavItems({ onNavigate, items = NAV }) {
   const { pathname } = useLocation();
   // "Trainings" stays highlighted on a training's detail page too.
-  const isActive = (to) =>
-    to === "/admin/dashboard"
-      ? pathname === to || (pathname.startsWith("/admin/trainings/") && pathname !== "/admin/trainings/new")
-      : pathname === to;
+  const isActive = (to) => {
+    if (to === "/admin/dashboard")
+      return pathname === to || (pathname.startsWith("/admin/trainings/") && pathname !== "/admin/trainings/new");
+    if (to === "/admin/console")
+      return pathname === to || (pathname.startsWith("/admin/console/trainings/") && pathname !== "/admin/console/trainings/new");
+    return pathname === to;
+  };
 
   return (
     <nav className="space-y-1">
